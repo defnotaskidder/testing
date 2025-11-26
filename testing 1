@@ -1,0 +1,2166 @@
+--[[
+    ╦ ╦╦╔═╗╔═╗╦═╗╔╦╗╦ ╦╦
+    ║║║║╔═╝╠═╣╠╦╝ ║║║ ║║
+    ╚╩╝╩╚═╝╩ ╩╩╚══╩╝╚═╝╩
+    
+    WizardUI - Clean, Modern UI Library
+    Version 1.0 - Full Featured
+    
+    NO DATA COLLECTION | NO MALWARE | OPEN SOURCE
+    
+    Features:
+    • Modern purple-themed interface
+    • Full component library
+    • Config save/load system
+    • Notification system
+    • Mobile support
+    • Slider drag fix built-in
+]]
+
+-- Prevent multiple instances
+if _G.WizardUI then
+    _G.WizardUI:Destroy()
+end
+
+-- Global slider drag prevention flag
+_G.WizardUISliderDragging = false
+
+local WizardUI = {
+    Version = "1.0.0",
+    Flags = {},
+    Pages = {},
+    Sections = {},
+    Notifications = {},
+    Connections = {},
+    ThemeObjects = {},
+    
+    -- Theme Configuration
+    Theme = {
+        Accent = Color3.fromRGB(185, 29, 242),      -- Purple accent
+        Background = Color3.fromRGB(20, 20, 20),    -- Dark background
+        Secondary = Color3.fromRGB(30, 30, 30),     -- Secondary bg
+        Tertiary = Color3.fromRGB(40, 40, 40),      -- Tertiary bg
+        Text = Color3.fromRGB(255, 255, 255),       -- White text
+        TextDark = Color3.fromRGB(180, 180, 180),   -- Gray text
+        Border = Color3.fromRGB(50, 50, 50),        -- Border color
+        Success = Color3.fromRGB(0, 255, 0),
+        Warning = Color3.fromRGB(255, 165, 0),
+        Error = Color3.fromRGB(255, 0, 0),
+        Info = Color3.fromRGB(100, 200, 255),
+    },
+    
+    -- Settings
+    UIKey = Enum.KeyCode.RightControl,
+    Open = true,
+    Dragging = false,
+    UnnamedFlags = 0,
+    
+    -- Folder for configs
+    Folder = "WizardUI",
+}
+
+-- Services
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+
+-- Utilities
+local function MakeDraggable(frame, dragHandle)
+    dragHandle = dragHandle or frame
+    
+    local dragging = false
+    local dragInput, mousePos, framePos
+    
+    dragHandle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or 
+           input.UserInputType == Enum.UserInputType.Touch then
+            
+            -- SLIDER FIX: Don't start dragging if slider is active
+            if _G.WizardUISliderDragging then
+                return
+            end
+            
+            dragging = true
+            mousePos = input.Position
+            framePos = frame.Position
+            
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+    
+    dragHandle.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or
+           input.UserInputType == Enum.UserInputType.Touch then
+            if dragging then
+                local delta = input.Position - mousePos
+                frame.Position = UDim2.new(
+                    framePos.X.Scale,
+                    framePos.X.Offset + delta.X,
+                    framePos.Y.Scale,
+                    framePos.Y.Offset + delta.Y
+                )
+            end
+        end
+    end)
+end
+
+local function Tween(object, properties, duration)
+    duration = duration or 0.2
+    local tween = TweenService:Create(
+        object,
+        TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+        properties
+    )
+    tween:Play()
+    return tween
+end
+
+local function CreateInstance(className, properties)
+    local instance = Instance.new(className)
+    for prop, value in pairs(properties) do
+        if prop ~= "Parent" then
+            instance[prop] = value
+        end
+    end
+    if properties.Parent then
+        instance.Parent = properties.Parent
+    end
+    return instance
+end
+
+local function GetNextFlag()
+    WizardUI.UnnamedFlags = WizardUI.UnnamedFlags + 1
+    return string.format("Unnamed_%d", WizardUI.UnnamedFlags)
+end
+
+-- Create ScreenGui
+local ScreenGui = CreateInstance("ScreenGui", {
+    Name = "WizardUI",
+    Parent = CoreGui,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    ResetOnSpawn = false,
+})
+
+WizardUI.ScreenGui = ScreenGui
+
+-- Notification Container
+local NotificationHolder = CreateInstance("Frame", {
+    Name = "Notifications",
+    Parent = ScreenGui,
+    BackgroundTransparency = 1,
+    Position = UDim2.new(1, -320, 0, 20),
+    Size = UDim2.new(0, 300, 1, -40),
+    ZIndex = 1000,
+})
+
+CreateInstance("UIListLayout", {
+    Parent = NotificationHolder,
+    SortOrder = Enum.SortOrder.LayoutOrder,
+    Padding = UDim.new(0, 10),
+})
+
+WizardUI.NotificationHolder = NotificationHolder
+
+-- Main Window Creation Function
+function WizardUI:Window(options)
+    options = options or {}
+    local windowTitle = options.Title or "WizardUI"
+    local windowSize = options.Size or UDim2.new(0, 600, 0, 400)
+    
+    -- Main Frame
+    local MainFrame = CreateInstance("Frame", {
+        Name = "MainWindow",
+        Parent = ScreenGui,
+        BackgroundColor3 = self.Theme.Background,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0.5, -windowSize.X.Offset/2, 0.5, -windowSize.Y.Offset/2),
+        Size = windowSize,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = MainFrame,
+        CornerRadius = UDim.new(0, 8),
+    })
+    
+    CreateInstance("UIStroke", {
+        Parent = MainFrame,
+        Color = self.Theme.Border,
+        Thickness = 1,
+    })
+    
+    -- Title Bar
+    local TitleBar = CreateInstance("Frame", {
+        Name = "TitleBar",
+        Parent = MainFrame,
+        BackgroundColor3 = self.Theme.Secondary,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 40),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = TitleBar,
+        CornerRadius = UDim.new(0, 8),
+    })
+    
+    local Title = CreateInstance("TextLabel", {
+        Name = "Title",
+        Parent = TitleBar,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 15, 0, 0),
+        Size = UDim2.new(1, -100, 1, 0),
+        Font = Enum.Font.GothamBold,
+        Text = windowTitle,
+        TextColor3 = self.Theme.Accent,
+        TextSize = 16,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    
+    -- Close Button
+    local CloseButton = CreateInstance("TextButton", {
+        Name = "Close",
+        Parent = TitleBar,
+        BackgroundColor3 = self.Theme.Error,
+        Position = UDim2.new(1, -35, 0.5, -12),
+        Size = UDim2.new(0, 24, 0, 24),
+        Font = Enum.Font.GothamBold,
+        Text = "×",
+        TextColor3 = Color3.new(1, 1, 1),
+        TextSize = 18,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = CloseButton,
+        CornerRadius = UDim.new(0, 4),
+    })
+    
+    CloseButton.MouseButton1Click:Connect(function()
+        self:Toggle()
+    end)
+    
+    -- Tab Container
+    local TabContainer = CreateInstance("Frame", {
+        Name = "TabContainer",
+        Parent = MainFrame,
+        BackgroundColor3 = self.Theme.Tertiary,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 0, 0, 40),
+        Size = UDim2.new(0, 150, 1, -40),
+    })
+    
+    CreateInstance("UIListLayout", {
+        Parent = TabContainer,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 5),
+    })
+    
+    CreateInstance("UIPadding", {
+        Parent = TabContainer,
+        PaddingTop = UDim.new(0, 10),
+        PaddingLeft = UDim.new(0, 10),
+        PaddingRight = UDim.new(0, 10),
+    })
+    
+    -- Page Container
+    local PageContainer = CreateInstance("Frame", {
+        Name = "PageContainer",
+        Parent = MainFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 150, 0, 40),
+        Size = UDim2.new(1, -150, 1, -40),
+    })
+    
+    -- Make draggable
+    MakeDraggable(MainFrame, TitleBar)
+    
+    -- Toggle functionality
+    UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if not gameProcessed and input.KeyCode == self.UIKey then
+            self:Toggle()
+        end
+    end)
+    
+    local Window = {
+        MainFrame = MainFrame,
+        TabContainer = TabContainer,
+        PageContainer = PageContainer,
+        Pages = {},
+        CurrentPage = nil,
+    }
+    
+    function Window:Page(options)
+        return WizardUI:CreatePage(self, options)
+    end
+    
+    function Window:Notify(options)
+        return WizardUI:Notification(options)
+    end
+    
+    self.Window = Window
+    return Window
+end
+
+-- Page Creation
+function WizardUI:CreatePage(window, options)
+    options = options or {}
+    local pageName = options.Name or "Page"
+    local pageIcon = options.Icon or ""
+    
+    -- Tab Button
+    local TabButton = CreateInstance("TextButton", {
+        Name = pageName,
+        Parent = window.TabContainer,
+        BackgroundColor3 = self.Theme.Secondary,
+        Size = UDim2.new(1, -10, 0, 35),
+        Font = Enum.Font.Gotham,
+        Text = "  " .. pageName,
+        TextColor3 = self.Theme.TextDark,
+        TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = TabButton,
+        CornerRadius = UDim.new(0, 6),
+    })
+    
+    -- Page Frame
+    local PageFrame = CreateInstance("ScrollingFrame", {
+        Name = pageName .. "_Page",
+        Parent = window.PageContainer,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 1, 0),
+        ScrollBarThickness = 4,
+        ScrollBarImageColor3 = self.Theme.Accent,
+        Visible = false,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+    })
+    
+    -- Left and Right Sections
+    local LeftSide = CreateInstance("Frame", {
+        Name = "LeftSide",
+        Parent = PageFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 10, 0, 10),
+        Size = UDim2.new(0.48, -10, 1, -20),
+    })
+    
+    CreateInstance("UIListLayout", {
+        Parent = LeftSide,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 10),
+    })
+    
+    local RightSide = CreateInstance("Frame", {
+        Name = "RightSide",
+        Parent = PageFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0.52, 0, 0, 10),
+        Size = UDim2.new(0.48, -10, 1, -20),
+    })
+    
+    CreateInstance("UIListLayout", {
+        Parent = RightSide,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 10),
+    })
+    
+    -- Update canvas size
+    local function UpdateCanvasSize()
+        local leftHeight = LeftSide.UIListLayout.AbsoluteContentSize.Y
+        local rightHeight = RightSide.UIListLayout.AbsoluteContentSize.Y
+        PageFrame.CanvasSize = UDim2.new(0, 0, 0, math.max(leftHeight, rightHeight) + 20)
+    end
+    
+    LeftSide.UIListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(UpdateCanvasSize)
+    RightSide.UIListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(UpdateCanvasSize)
+    
+    -- Tab button click
+    TabButton.MouseButton1Click:Connect(function()
+        -- Hide all pages
+        for _, page in pairs(window.Pages) do
+            page.PageFrame.Visible = false
+            page.TabButton.BackgroundColor3 = self.Theme.Secondary
+            page.TabButton.TextColor3 = self.Theme.TextDark
+        end
+        
+        -- Show this page
+        PageFrame.Visible = true
+        TabButton.BackgroundColor3 = self.Theme.Accent
+        TabButton.TextColor3 = self.Theme.Text
+        window.CurrentPage = Page
+    end)
+    
+    local Page = {
+        Name = pageName,
+        PageFrame = PageFrame,
+        TabButton = TabButton,
+        LeftSide = LeftSide,
+        RightSide = RightSide,
+        Sections = {},
+    }
+    
+    function Page:Section(options)
+        return WizardUI:CreateSection(self, options)
+    end
+    
+    table.insert(window.Pages, Page)
+    
+    -- Auto-select first page
+    if #window.Pages == 1 then
+        TabButton.MouseButton1Click()
+    end
+    
+    return Page
+end
+
+-- Section Creation
+function WizardUI:CreateSection(page, options)
+    options = options or {}
+    local sectionName = options.Name or "Section"
+    local side = options.Side or "Left"
+    
+    local parent = side == "Left" and page.LeftSide or page.RightSide
+    
+    local SectionFrame = CreateInstance("Frame", {
+        Name = sectionName,
+        Parent = parent,
+        BackgroundColor3 = self.Theme.Secondary,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = SectionFrame,
+        CornerRadius = UDim.new(0, 6),
+    })
+    
+    CreateInstance("UIStroke", {
+        Parent = SectionFrame,
+        Color = self.Theme.Border,
+        Thickness = 1,
+    })
+    
+    -- Section Header
+    local Header = CreateInstance("TextLabel", {
+        Name = "Header",
+        Parent = SectionFrame,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 30),
+        Font = Enum.Font.GothamBold,
+        Text = sectionName,
+        TextColor3 = self.Theme.Accent,
+        TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    
+    CreateInstance("UIPadding", {
+        Parent = Header,
+        PaddingLeft = UDim.new(0, 10),
+    })
+    
+    -- Content Container
+    local Content = CreateInstance("Frame", {
+        Name = "Content",
+        Parent = SectionFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 0, 0, 30),
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+    })
+    
+    CreateInstance("UIListLayout", {
+        Parent = Content,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 5),
+    })
+    
+    CreateInstance("UIPadding", {
+        Parent = Content,
+        PaddingLeft = UDim.new(0, 10),
+        PaddingRight = UDim.new(0, 10),
+        PaddingBottom = UDim.new(0, 10),
+    })
+    
+    local Section = {
+        Name = sectionName,
+        Frame = SectionFrame,
+        Content = Content,
+        Elements = {},
+    }
+    
+    -- Component creation methods
+    function Section:Label(options)
+        return WizardUI:CreateLabel(self, options)
+    end
+    
+    function Section:Button(options)
+        return WizardUI:CreateButton(self, options)
+    end
+    
+    function Section:Toggle(options, flag)
+        return WizardUI:CreateToggle(self, options, flag)
+    end
+    
+    function Section:Slider(options, flag)
+        return WizardUI:CreateSlider(self, options, flag)
+    end
+    
+    function Section:Dropdown(options, flag)
+        return WizardUI:CreateDropdown(self, options, flag)
+    end
+    
+    function Section:Textbox(options, flag)
+        return WizardUI:CreateTextbox(self, options, flag)
+    end
+    
+    function Section:Keybind(options, flag)
+        return WizardUI:CreateKeybind(self, options, flag)
+    end
+    
+    function Section:Colorpicker(options, flag)
+        return WizardUI:CreateColorpicker(self, options, flag)
+    end
+    
+    table.insert(page.Sections, Section)
+    return Section
+end
+-- ============================================================
+-- PART 2: UI COMPONENTS
+-- ============================================================
+
+-- Label Component
+function WizardUI:CreateLabel(section, options)
+    options = options or {}
+    local labelText = options.Text or options.Name or "Label"
+    
+    local LabelFrame = CreateInstance("TextLabel", {
+        Name = "Label",
+        Parent = section.Content,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 20),
+        Font = Enum.Font.Gotham,
+        Text = labelText,
+        TextColor3 = self.Theme.Text,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextWrapped = true,
+    })
+    
+    local Label = {
+        Frame = LabelFrame,
+    }
+    
+    function Label:Set(text)
+        LabelFrame.Text = text
+    end
+    
+    return Label
+end
+
+-- Button Component
+function WizardUI:CreateButton(section, options)
+    options = options or {}
+    local buttonName = options.Name or "Button"
+    local callback = options.Callback or function() end
+    
+    local ButtonFrame = CreateInstance("TextButton", {
+        Name = "Button",
+        Parent = section.Content,
+        BackgroundColor3 = self.Theme.Tertiary,
+        Size = UDim2.new(1, 0, 0, 35),
+        Font = Enum.Font.GothamBold,
+        Text = buttonName,
+        TextColor3 = self.Theme.Text,
+        TextSize = 13,
+        AutoButtonColor = false,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = ButtonFrame,
+        CornerRadius = UDim.new(0, 6),
+    })
+    
+    CreateInstance("UIStroke", {
+        Parent = ButtonFrame,
+        Color = self.Theme.Border,
+        Thickness = 1,
+    })
+    
+    -- Hover effect
+    ButtonFrame.MouseEnter:Connect(function()
+        Tween(ButtonFrame, {BackgroundColor3 = self.Theme.Accent}, 0.15)
+    end)
+    
+    ButtonFrame.MouseLeave:Connect(function()
+        Tween(ButtonFrame, {BackgroundColor3 = self.Theme.Tertiary}, 0.15)
+    end)
+    
+    ButtonFrame.MouseButton1Click:Connect(function()
+        pcall(callback)
+    end)
+    
+    local Button = {
+        Frame = ButtonFrame,
+    }
+    
+    function Button:Set(text)
+        ButtonFrame.Text = text
+    end
+    
+    return Button
+end
+
+-- Toggle Component
+function WizardUI:CreateToggle(section, options, flag)
+    options = options or {}
+    local toggleName = options.Name or "Toggle"
+    local default = options.Default or false
+    local callback = options.Callback or function() end
+    flag = flag or options.Flag or GetNextFlag()
+    
+    local state = default
+    
+    local ToggleFrame = CreateInstance("Frame", {
+        Name = "Toggle",
+        Parent = section.Content,
+        BackgroundColor3 = self.Theme.Tertiary,
+        Size = UDim2.new(1, 0, 0, 35),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = ToggleFrame,
+        CornerRadius = UDim.new(0, 6),
+    })
+    
+    CreateInstance("UIStroke", {
+        Parent = ToggleFrame,
+        Color = self.Theme.Border,
+        Thickness = 1,
+    })
+    
+    local ToggleLabel = CreateInstance("TextLabel", {
+        Name = "Label",
+        Parent = ToggleFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 10, 0, 0),
+        Size = UDim2.new(1, -50, 1, 0),
+        Font = Enum.Font.Gotham,
+        Text = toggleName,
+        TextColor3 = self.Theme.Text,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    
+    -- Toggle Switch
+    local ToggleButton = CreateInstance("TextButton", {
+        Name = "ToggleButton",
+        Parent = ToggleFrame,
+        BackgroundColor3 = state and self.Theme.Accent or self.Theme.Background,
+        Position = UDim2.new(1, -35, 0.5, -10),
+        Size = UDim2.new(0, 30, 0, 20),
+        Text = "",
+        AutoButtonColor = false,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = ToggleButton,
+        CornerRadius = UDim.new(1, 0),
+    })
+    
+    local ToggleIndicator = CreateInstance("Frame", {
+        Name = "Indicator",
+        Parent = ToggleButton,
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        Position = state and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8),
+        Size = UDim2.new(0, 16, 0, 16),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = ToggleIndicator,
+        CornerRadius = UDim.new(1, 0),
+    })
+    
+    local Toggle = {
+        Frame = ToggleFrame,
+        State = state,
+    }
+    
+    function Toggle:Set(value)
+        state = value
+        self.State = value
+        
+        Tween(ToggleButton, {
+            BackgroundColor3 = state and self.Theme.Accent or self.Theme.Background
+        }, 0.15)
+        
+        Tween(ToggleIndicator, {
+            Position = state and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)
+        }, 0.15)
+        
+        WizardUI.Flags[flag] = state
+        pcall(callback, state)
+    end
+    
+    function Toggle:GetState()
+        return state
+    end
+    
+    ToggleButton.MouseButton1Click:Connect(function()
+        Toggle:Set(not state)
+    end)
+    
+    -- Initialize
+    Toggle:Set(default)
+    
+    self.Flags[flag] = Toggle
+    return Toggle
+end
+
+-- Slider Component (WITH DRAG FIX!)
+function WizardUI:CreateSlider(section, options, flag)
+    options = options or {}
+    local sliderName = options.Name or "Slider"
+    local min = options.Min or options.Minimum or 0
+    local max = options.Max or options.Maximum or 100
+    local default = options.Default or min
+    local increment = options.Increment or options.Precision or 1
+    local callback = options.Callback or function() end
+    flag = flag or options.Flag or GetNextFlag()
+    
+    local value = default
+    local dragging = false
+    
+    local SliderFrame = CreateInstance("Frame", {
+        Name = "Slider",
+        Parent = section.Content,
+        BackgroundColor3 = self.Theme.Tertiary,
+        Size = UDim2.new(1, 0, 0, 45),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = SliderFrame,
+        CornerRadius = UDim.new(0, 6),
+    })
+    
+    CreateInstance("UIStroke", {
+        Parent = SliderFrame,
+        Color = self.Theme.Border,
+        Thickness = 1,
+    })
+    
+    local SliderLabel = CreateInstance("TextLabel", {
+        Name = "Label",
+        Parent = SliderFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 10, 0, 5),
+        Size = UDim2.new(1, -70, 0, 15),
+        Font = Enum.Font.Gotham,
+        Text = sliderName,
+        TextColor3 = self.Theme.Text,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    
+    local ValueLabel = CreateInstance("TextLabel", {
+        Name = "Value",
+        Parent = SliderFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(1, -60, 0, 5),
+        Size = UDim2.new(0, 50, 0, 15),
+        Font = Enum.Font.GothamBold,
+        Text = tostring(value),
+        TextColor3 = self.Theme.Accent,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Right,
+    })
+    
+    -- Slider Track
+    local SliderTrack = CreateInstance("Frame", {
+        Name = "Track",
+        Parent = SliderFrame,
+        BackgroundColor3 = self.Theme.Background,
+        Position = UDim2.new(0, 10, 1, -15),
+        Size = UDim2.new(1, -20, 0, 6),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = SliderTrack,
+        CornerRadius = UDim.new(1, 0),
+    })
+    
+    -- Slider Fill
+    local SliderFill = CreateInstance("Frame", {
+        Name = "Fill",
+        Parent = SliderTrack,
+        BackgroundColor3 = self.Theme.Accent,
+        Size = UDim2.new((value - min) / (max - min), 0, 1, 0),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = SliderFill,
+        CornerRadius = UDim.new(1, 0),
+    })
+    
+    -- Slider Handle
+    local SliderHandle = CreateInstance("Frame", {
+        Name = "Handle",
+        Parent = SliderTrack,
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        Position = UDim2.new((value - min) / (max - min), -6, 0.5, -6),
+        Size = UDim2.new(0, 12, 0, 12),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = SliderHandle,
+        CornerRadius = UDim.new(1, 0),
+    })
+    
+    local Slider = {
+        Frame = SliderFrame,
+        Value = value,
+    }
+    
+    local function UpdateSlider(input)
+        local pos = (input.Position.X - SliderTrack.AbsolutePosition.X) / SliderTrack.AbsoluteSize.X
+        pos = math.clamp(pos, 0, 1)
+        
+        value = min + (max - min) * pos
+        value = math.floor(value / increment + 0.5) * increment
+        value = math.clamp(value, min, max)
+        
+        Slider.Value = value
+        ValueLabel.Text = tostring(value)
+        
+        Tween(SliderFill, {Size = UDim2.new(pos, 0, 1, 0)}, 0.1)
+        Tween(SliderHandle, {Position = UDim2.new(pos, -6, 0.5, -6)}, 0.1)
+        
+        WizardUI.Flags[flag] = value
+        pcall(callback, value)
+    end
+    
+    function Slider:Set(newValue)
+        newValue = math.clamp(newValue, min, max)
+        newValue = math.floor(newValue / increment + 0.5) * increment
+        
+        value = newValue
+        self.Value = value
+        ValueLabel.Text = tostring(value)
+        
+        local pos = (value - min) / (max - min)
+        SliderFill.Size = UDim2.new(pos, 0, 1, 0)
+        SliderHandle.Position = UDim2.new(pos, -6, 0.5, -6)
+        
+        WizardUI.Flags[flag] = value
+        pcall(callback, value)
+    end
+    
+    function Slider:GetValue()
+        return value
+    end
+    
+    -- SLIDER FIX: Prevent window dragging when slider is active
+    SliderHandle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or 
+           input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            
+            -- CRITICAL: Set global flag to prevent window drag
+            _G.WizardUISliderDragging = true
+            
+            UpdateSlider(input)
+        end
+    end)
+    
+    SliderHandle.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or 
+           input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+            
+            -- CRITICAL: Clear flag when done
+            _G.WizardUISliderDragging = false
+        end
+    end)
+    
+    -- Also handle track clicks
+    SliderTrack.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or 
+           input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            _G.WizardUISliderDragging = true
+            UpdateSlider(input)
+        end
+    end)
+    
+    SliderTrack.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or 
+           input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+            _G.WizardUISliderDragging = false
+        end
+    end)
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or 
+                        input.UserInputType == Enum.UserInputType.Touch) then
+            UpdateSlider(input)
+        end
+    end)
+    
+    -- Initialize
+    Slider:Set(default)
+    
+    self.Flags[flag] = Slider
+    return Slider
+end
+
+-- Dropdown Component
+function WizardUI:CreateDropdown(section, options, flag)
+    options = options or {}
+    local dropdownName = options.Name or "Dropdown"
+    local optionsList = options.Options or {}
+    local default = options.Default or (optionsList[1] or "")
+    local callback = options.Callback or function() end
+    flag = flag or options.Flag or GetNextFlag()
+    
+    local selected = default
+    local open = false
+    
+    local DropdownFrame = CreateInstance("Frame", {
+        Name = "Dropdown",
+        Parent = section.Content,
+        BackgroundColor3 = self.Theme.Tertiary,
+        Size = UDim2.new(1, 0, 0, 35),
+        ClipsDescendants = true,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = DropdownFrame,
+        CornerRadius = UDim.new(0, 6),
+    })
+    
+    CreateInstance("UIStroke", {
+        Parent = DropdownFrame,
+        Color = self.Theme.Border,
+        Thickness = 1,
+    })
+    
+    local DropdownLabel = CreateInstance("TextLabel", {
+        Name = "Label",
+        Parent = DropdownFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 10, 0, 0),
+        Size = UDim2.new(1, -30, 0, 35),
+        Font = Enum.Font.Gotham,
+        Text = dropdownName .. ": " .. selected,
+        TextColor3 = self.Theme.Text,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    
+    local DropdownArrow = CreateInstance("TextLabel", {
+        Name = "Arrow",
+        Parent = DropdownFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(1, -25, 0, 0),
+        Size = UDim2.new(0, 20, 0, 35),
+        Font = Enum.Font.GothamBold,
+        Text = "▼",
+        TextColor3 = self.Theme.Accent,
+        TextSize = 12,
+    })
+    
+    local OptionsContainer = CreateInstance("Frame", {
+        Name = "Options",
+        Parent = DropdownFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 0, 0, 35),
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+    })
+    
+    CreateInstance("UIListLayout", {
+        Parent = OptionsContainer,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 2),
+    })
+    
+    local Dropdown = {
+        Frame = DropdownFrame,
+        Selected = selected,
+    }
+    
+    function Dropdown:Set(value)
+        selected = value
+        self.Selected = value
+        DropdownLabel.Text = dropdownName .. ": " .. selected
+        WizardUI.Flags[flag] = selected
+        pcall(callback, selected)
+    end
+    
+    function Dropdown:GetValue()
+        return selected
+    end
+    
+    function Dropdown:Refresh(newOptions)
+        optionsList = newOptions
+        OptionsContainer:ClearAllChildren()
+        
+        CreateInstance("UIListLayout", {
+            Parent = OptionsContainer,
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding = UDim.new(0, 2),
+        })
+        
+        for _, option in ipairs(optionsList) do
+            local OptionButton = CreateInstance("TextButton", {
+                Name = option,
+                Parent = OptionsContainer,
+                BackgroundColor3 = self.Theme.Background,
+                Size = UDim2.new(1, 0, 0, 30),
+                Font = Enum.Font.Gotham,
+                Text = option,
+                TextColor3 = self.Theme.Text,
+                TextSize = 12,
+                AutoButtonColor = false,
+            })
+            
+            OptionButton.MouseEnter:Connect(function()
+                Tween(OptionButton, {BackgroundColor3 = self.Theme.Accent}, 0.1)
+            end)
+            
+            OptionButton.MouseLeave:Connect(function()
+                Tween(OptionButton, {BackgroundColor3 = self.Theme.Background}, 0.1)
+            end)
+            
+            OptionButton.MouseButton1Click:Connect(function()
+                Dropdown:Set(option)
+                Dropdown:Toggle()
+            end)
+        end
+    end
+    
+    function Dropdown:Toggle()
+        open = not open
+        
+        if open then
+            local height = 35 + (#optionsList * 32)
+            Tween(DropdownFrame, {Size = UDim2.new(1, 0, 0, height)}, 0.2)
+            Tween(DropdownArrow, {Rotation = 180}, 0.2)
+        else
+            Tween(DropdownFrame, {Size = UDim2.new(1, 0, 0, 35)}, 0.2)
+            Tween(DropdownArrow, {Rotation = 0}, 0.2)
+        end
+    end
+    
+    -- Header click to toggle
+    local ClickDetector = CreateInstance("TextButton", {
+        Name = "ClickDetector",
+        Parent = DropdownFrame,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 35),
+        Text = "",
+        ZIndex = 2,
+    })
+    
+    ClickDetector.MouseButton1Click:Connect(function()
+        Dropdown:Toggle()
+    end)
+    
+    -- Build options
+    Dropdown:Refresh(optionsList)
+    Dropdown:Set(default)
+    
+    self.Flags[flag] = Dropdown
+    return Dropdown
+end
+
+-- Textbox Component
+function WizardUI:CreateTextbox(section, options, flag)
+    options = options or {}
+    local textboxName = options.Name or "Textbox"
+    local default = options.Default or ""
+    local placeholder = options.Placeholder or "Enter text..."
+    local callback = options.Callback or function() end
+    flag = flag or options.Flag or GetNextFlag()
+    
+    local TextboxFrame = CreateInstance("Frame", {
+        Name = "Textbox",
+        Parent = section.Content,
+        BackgroundColor3 = self.Theme.Tertiary,
+        Size = UDim2.new(1, 0, 0, 60),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = TextboxFrame,
+        CornerRadius = UDim.new(0, 6),
+    })
+    
+    CreateInstance("UIStroke", {
+        Parent = TextboxFrame,
+        Color = self.Theme.Border,
+        Thickness = 1,
+    })
+    
+    local TextboxLabel = CreateInstance("TextLabel", {
+        Name = "Label",
+        Parent = TextboxFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 10, 0, 5),
+        Size = UDim2.new(1, -20, 0, 20),
+        Font = Enum.Font.Gotham,
+        Text = textboxName,
+        TextColor3 = self.Theme.Text,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    
+    local TextboxInput = CreateInstance("TextBox", {
+        Name = "Input",
+        Parent = TextboxFrame,
+        BackgroundColor3 = self.Theme.Background,
+        Position = UDim2.new(0, 10, 0, 30),
+        Size = UDim2.new(1, -20, 0, 25),
+        Font = Enum.Font.Gotham,
+        PlaceholderText = placeholder,
+        PlaceholderColor3 = self.Theme.TextDark,
+        Text = default,
+        TextColor3 = self.Theme.Text,
+        TextSize = 12,
+        ClearTextOnFocus = false,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = TextboxInput,
+        CornerRadius = UDim.new(0, 4),
+    })
+    
+    CreateInstance("UIPadding", {
+        Parent = TextboxInput,
+        PaddingLeft = UDim.new(0, 8),
+        PaddingRight = UDim.new(0, 8),
+    })
+    
+    local Textbox = {
+        Frame = TextboxFrame,
+        Value = default,
+    }
+    
+    function Textbox:Set(text)
+        TextboxInput.Text = text
+        self.Value = text
+        WizardUI.Flags[flag] = text
+        pcall(callback, text)
+    end
+    
+    function Textbox:GetValue()
+        return TextboxInput.Text
+    end
+    
+    TextboxInput.FocusLost:Connect(function()
+        Textbox:Set(TextboxInput.Text)
+    end)
+    
+    self.Flags[flag] = Textbox
+    return Textbox
+end
+-- ============================================================
+-- PART 3: ADVANCED COMPONENTS (Colorpicker, Keybind, Header)
+-- ============================================================
+
+-- Header Component (Divider)
+function WizardUI:CreateHeader(section, options)
+    options = options or {}
+    local headerText = options.Text or options.Name or "Header"
+    
+    local HeaderFrame = CreateInstance("Frame", {
+        Name = "Header",
+        Parent = section.Content,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 25),
+    })
+    
+    local HeaderLabel = CreateInstance("TextLabel", {
+        Name = "Label",
+        Parent = HeaderFrame,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 1, 0),
+        Font = Enum.Font.GothamBold,
+        Text = headerText,
+        TextColor3 = self.Theme.Accent,
+        TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    
+    local Divider = CreateInstance("Frame", {
+        Name = "Divider",
+        Parent = HeaderFrame,
+        BackgroundColor3 = self.Theme.Border,
+        Position = UDim2.new(0, 0, 1, -1),
+        Size = UDim2.new(1, 0, 0, 1),
+    })
+    
+    return {
+        Frame = HeaderFrame,
+    }
+end
+
+-- Keybind Component
+function WizardUI:CreateKeybind(section, options, flag)
+    options = options or {}
+    local keybindName = options.Name or "Keybind"
+    local default = options.Default or Enum.KeyCode.Unknown
+    local callback = options.Callback or function() end
+    flag = flag or options.Flag or GetNextFlag()
+    
+    local currentKey = default
+    local listening = false
+    
+    local KeybindFrame = CreateInstance("Frame", {
+        Name = "Keybind",
+        Parent = section.Content,
+        BackgroundColor3 = self.Theme.Tertiary,
+        Size = UDim2.new(1, 0, 0, 35),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = KeybindFrame,
+        CornerRadius = UDim.new(0, 6),
+    })
+    
+    CreateInstance("UIStroke", {
+        Parent = KeybindFrame,
+        Color = self.Theme.Border,
+        Thickness = 1,
+    })
+    
+    local KeybindLabel = CreateInstance("TextLabel", {
+        Name = "Label",
+        Parent = KeybindFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 10, 0, 0),
+        Size = UDim2.new(1, -100, 1, 0),
+        Font = Enum.Font.Gotham,
+        Text = keybindName,
+        TextColor3 = self.Theme.Text,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    
+    local KeybindButton = CreateInstance("TextButton", {
+        Name = "KeyButton",
+        Parent = KeybindFrame,
+        BackgroundColor3 = self.Theme.Background,
+        Position = UDim2.new(1, -85, 0.5, -12),
+        Size = UDim2.new(0, 75, 0, 24),
+        Font = Enum.Font.GothamBold,
+        Text = currentKey.Name,
+        TextColor3 = self.Theme.Accent,
+        TextSize = 11,
+        AutoButtonColor = false,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = KeybindButton,
+        CornerRadius = UDim.new(0, 4),
+    })
+    
+    local Keybind = {
+        Frame = KeybindFrame,
+        Key = currentKey,
+    }
+    
+    function Keybind:Set(key)
+        currentKey = key
+        self.Key = key
+        KeybindButton.Text = key.Name
+        WizardUI.Flags[flag] = key
+        pcall(callback, key)
+    end
+    
+    function Keybind:GetKey()
+        return currentKey
+    end
+    
+    KeybindButton.MouseButton1Click:Connect(function()
+        if listening then return end
+        
+        listening = true
+        KeybindButton.Text = "..."
+        KeybindButton.TextColor3 = self.Theme.Warning
+        
+        local connection
+        connection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+            if input.UserInputType == Enum.UserInputType.Keyboard then
+                Keybind:Set(input.KeyCode)
+                KeybindButton.TextColor3 = self.Theme.Accent
+                listening = false
+                connection:Disconnect()
+            end
+        end)
+    end)
+    
+    -- Listen for key press
+    UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if not gameProcessed and input.KeyCode == currentKey then
+            pcall(callback, currentKey)
+        end
+    end)
+    
+    Keybind:Set(default)
+    
+    self.Flags[flag] = Keybind
+    return Keybind
+end
+
+-- Colorpicker Component
+function WizardUI:CreateColorpicker(section, options, flag)
+    options = options or {}
+    local pickerName = options.Name or "Colorpicker"
+    local default = options.Default or Color3.fromRGB(255, 255, 255)
+    local callback = options.Callback or function() end
+    flag = flag or options.Flag or GetNextFlag()
+    
+    local currentColor = default
+    local h, s, v = default:ToHSV()
+    local pickerOpen = false
+    
+    local PickerFrame = CreateInstance("Frame", {
+        Name = "Colorpicker",
+        Parent = section.Content,
+        BackgroundColor3 = self.Theme.Tertiary,
+        Size = UDim2.new(1, 0, 0, 35),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = PickerFrame,
+        CornerRadius = UDim.new(0, 6),
+    })
+    
+    CreateInstance("UIStroke", {
+        Parent = PickerFrame,
+        Color = self.Theme.Border,
+        Thickness = 1,
+    })
+    
+    local PickerLabel = CreateInstance("TextLabel", {
+        Name = "Label",
+        Parent = PickerFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 10, 0, 0),
+        Size = UDim2.new(1, -50, 1, 0),
+        Font = Enum.Font.Gotham,
+        Text = pickerName,
+        TextColor3 = self.Theme.Text,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    
+    local ColorDisplay = CreateInstance("TextButton", {
+        Name = "ColorDisplay",
+        Parent = PickerFrame,
+        BackgroundColor3 = currentColor,
+        Position = UDim2.new(1, -35, 0.5, -12),
+        Size = UDim2.new(0, 25, 0, 25),
+        Text = "",
+        AutoButtonColor = false,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = ColorDisplay,
+        CornerRadius = UDim.new(0, 4),
+    })
+    
+    CreateInstance("UIStroke", {
+        Parent = ColorDisplay,
+        Color = Color3.new(1, 1, 1),
+        Thickness = 2,
+    })
+    
+    -- Color Picker Window
+    local PickerWindow = CreateInstance("Frame", {
+        Name = "PickerWindow",
+        Parent = ScreenGui,
+        BackgroundColor3 = self.Theme.Secondary,
+        Position = UDim2.new(0.5, -125, 0.5, -125),
+        Size = UDim2.new(0, 250, 0, 280),
+        Visible = false,
+        ZIndex = 100,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = PickerWindow,
+        CornerRadius = UDim.new(0, 8),
+    })
+    
+    CreateInstance("UIStroke", {
+        Parent = PickerWindow,
+        Color = self.Theme.Border,
+        Thickness = 2,
+    })
+    
+    -- Picker Title
+    local PickerTitle = CreateInstance("TextLabel", {
+        Name = "Title",
+        Parent = PickerWindow,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 30),
+        Font = Enum.Font.GothamBold,
+        Text = pickerName,
+        TextColor3 = self.Theme.Accent,
+        TextSize = 14,
+    })
+    
+    -- SV Canvas (Saturation/Value)
+    local SVCanvas = CreateInstance("Frame", {
+        Name = "SVCanvas",
+        Parent = PickerWindow,
+        BackgroundColor3 = Color3.fromHSV(h, 1, 1),
+        Position = UDim2.new(0, 10, 0, 40),
+        Size = UDim2.new(1, -20, 0, 150),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = SVCanvas,
+        CornerRadius = UDim.new(0, 6),
+    })
+    
+    -- White to transparent gradient (Saturation)
+    local SaturationGradient = CreateInstance("Frame", {
+        Name = "Saturation",
+        Parent = SVCanvas,
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        Size = UDim2.new(1, 0, 1, 0),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = SaturationGradient,
+        CornerRadius = UDim.new(0, 6),
+    })
+    
+    CreateInstance("UIGradient", {
+        Parent = SaturationGradient,
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0),
+            NumberSequenceKeypoint.new(1, 1),
+        }),
+    })
+    
+    -- Black overlay (Value)
+    local ValueOverlay = CreateInstance("Frame", {
+        Name = "Value",
+        Parent = SVCanvas,
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        Size = UDim2.new(1, 0, 1, 0),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = ValueOverlay,
+        CornerRadius = UDim.new(0, 6),
+    })
+    
+    CreateInstance("UIGradient", {
+        Parent = ValueOverlay,
+        Rotation = 90,
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1),
+            NumberSequenceKeypoint.new(1, 0),
+        }),
+    })
+    
+    -- SV Selector
+    local SVSelector = CreateInstance("Frame", {
+        Name = "Selector",
+        Parent = SVCanvas,
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        BorderColor3 = Color3.new(0, 0, 0),
+        BorderSizePixel = 2,
+        Position = UDim2.new(s, -5, 1 - v, -5),
+        Size = UDim2.new(0, 10, 0, 10),
+        ZIndex = 2,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = SVSelector,
+        CornerRadius = UDim.new(1, 0),
+    })
+    
+    -- Hue Slider
+    local HueSlider = CreateInstance("Frame", {
+        Name = "HueSlider",
+        Parent = PickerWindow,
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        Position = UDim2.new(0, 10, 0, 200),
+        Size = UDim2.new(1, -20, 0, 20),
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = HueSlider,
+        CornerRadius = UDim.new(0, 10),
+    })
+    
+    CreateInstance("UIGradient", {
+        Parent = HueSlider,
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 0, 0)),
+            ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 255, 0)),
+            ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0, 255, 0)),
+            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 255, 255)),
+            ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0, 0, 255)),
+            ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255, 0, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 0, 0)),
+        }),
+    })
+    
+    local HueSelector = CreateInstance("Frame", {
+        Name = "HueSelector",
+        Parent = HueSlider,
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        BorderColor3 = Color3.new(0, 0, 0),
+        BorderSizePixel = 2,
+        Position = UDim2.new(h, -5, 0.5, -10),
+        Size = UDim2.new(0, 10, 0, 20),
+        ZIndex = 2,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = HueSelector,
+        CornerRadius = UDim.new(1, 0),
+    })
+    
+    -- RGB Display
+    local RGBDisplay = CreateInstance("TextLabel", {
+        Name = "RGB",
+        Parent = PickerWindow,
+        BackgroundColor3 = self.Theme.Background,
+        Position = UDim2.new(0, 10, 0, 230),
+        Size = UDim2.new(1, -20, 0, 25),
+        Font = Enum.Font.Gotham,
+        Text = string.format("RGB(%d, %d, %d)", 
+            math.floor(currentColor.R * 255),
+            math.floor(currentColor.G * 255),
+            math.floor(currentColor.B * 255)
+        ),
+        TextColor3 = self.Theme.Text,
+        TextSize = 12,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = RGBDisplay,
+        CornerRadius = UDim.new(0, 4),
+    })
+    
+    -- Close Button
+    local CloseButton = CreateInstance("TextButton", {
+        Name = "Close",
+        Parent = PickerWindow,
+        BackgroundColor3 = self.Theme.Accent,
+        Position = UDim2.new(0, 10, 1, -35),
+        Size = UDim2.new(1, -20, 0, 25),
+        Font = Enum.Font.GothamBold,
+        Text = "Done",
+        TextColor3 = Color3.new(1, 1, 1),
+        TextSize = 13,
+        AutoButtonColor = false,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = CloseButton,
+        CornerRadius = UDim.new(0, 4),
+    })
+    
+    local Colorpicker = {
+        Frame = PickerFrame,
+        Color = currentColor,
+    }
+    
+    local function UpdateColor()
+        currentColor = Color3.fromHSV(h, s, v)
+        Colorpicker.Color = currentColor
+        
+        ColorDisplay.BackgroundColor3 = currentColor
+        SVCanvas.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+        
+        RGBDisplay.Text = string.format("RGB(%d, %d, %d)", 
+            math.floor(currentColor.R * 255),
+            math.floor(currentColor.G * 255),
+            math.floor(currentColor.B * 255)
+        )
+        
+        WizardUI.Flags[flag] = currentColor
+        pcall(callback, currentColor)
+    end
+    
+    function Colorpicker:Set(color)
+        h, s, v = color:ToHSV()
+        UpdateColor()
+        
+        SVSelector.Position = UDim2.new(s, -5, 1 - v, -5)
+        HueSelector.Position = UDim2.new(h, -5, 0.5, -10)
+    end
+    
+    function Colorpicker:GetColor()
+        return currentColor
+    end
+    
+    -- SV Canvas interaction
+    local svDragging = false
+    
+    SVCanvas.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or 
+           input.UserInputType == Enum.UserInputType.Touch then
+            svDragging = true
+            
+            local pos = (input.Position - SVCanvas.AbsolutePosition) / SVCanvas.AbsoluteSize
+            s = math.clamp(pos.X, 0, 1)
+            v = 1 - math.clamp(pos.Y, 0, 1)
+            
+            UpdateColor()
+            SVSelector.Position = UDim2.new(s, -5, 1 - v, -5)
+        end
+    end)
+    
+    SVCanvas.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or 
+           input.UserInputType == Enum.UserInputType.Touch then
+            svDragging = false
+        end
+    end)
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if svDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or 
+                          input.UserInputType == Enum.UserInputType.Touch) then
+            local pos = (input.Position - SVCanvas.AbsolutePosition) / SVCanvas.AbsoluteSize
+            s = math.clamp(pos.X, 0, 1)
+            v = 1 - math.clamp(pos.Y, 0, 1)
+            
+            UpdateColor()
+            SVSelector.Position = UDim2.new(s, -5, 1 - v, -5)
+        end
+    end)
+    
+    -- Hue Slider interaction
+    local hueDragging = false
+    
+    HueSlider.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or 
+           input.UserInputType == Enum.UserInputType.Touch then
+            hueDragging = true
+            
+            local pos = (input.Position.X - HueSlider.AbsolutePosition.X) / HueSlider.AbsoluteSize.X
+            h = math.clamp(pos, 0, 1)
+            
+            UpdateColor()
+            HueSelector.Position = UDim2.new(h, -5, 0.5, -10)
+        end
+    end)
+    
+    HueSlider.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or 
+           input.UserInputType == Enum.UserInputType.Touch then
+            hueDragging = false
+        end
+    end)
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if hueDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or 
+                           input.UserInputType == Enum.UserInputType.Touch) then
+            local pos = (input.Position.X - HueSlider.AbsolutePosition.X) / HueSlider.AbsoluteSize.X
+            h = math.clamp(pos, 0, 1)
+            
+            UpdateColor()
+            HueSelector.Position = UDim2.new(h, -5, 0.5, -10)
+        end
+    end)
+    
+    -- Toggle picker window
+    ColorDisplay.MouseButton1Click:Connect(function()
+        pickerOpen = not pickerOpen
+        PickerWindow.Visible = pickerOpen
+    end)
+    
+    CloseButton.MouseButton1Click:Connect(function()
+        pickerOpen = false
+        PickerWindow.Visible = false
+    end)
+    
+    -- Make picker window draggable
+    MakeDraggable(PickerWindow, PickerTitle)
+    
+    Colorpicker:Set(default)
+    
+    self.Flags[flag] = Colorpicker
+    return Colorpicker
+end
+-- ============================================================
+-- PART 4: SYSTEM FEATURES (Notifications, Config, Utilities)
+-- ============================================================
+
+-- Notification System
+function WizardUI:Notification(options)
+    options = options or {}
+    local title = options.Title or "Notification"
+    local message = options.Message or options.Text or ""
+    local duration = options.Duration or options.Time or 3
+    local notifType = options.Type or "info" -- info, success, warning, error
+    
+    local typeColors = {
+        info = self.Theme.Info,
+        success = self.Theme.Success,
+        warning = self.Theme.Warning,
+        error = self.Theme.Error,
+    }
+    
+    local accentColor = typeColors[notifType] or self.Theme.Info
+    
+    local NotifFrame = CreateInstance("Frame", {
+        Name = "Notification",
+        Parent = self.NotificationHolder,
+        BackgroundColor3 = self.Theme.Secondary,
+        Size = UDim2.new(1, 0, 0, 0),
+        ClipsDescendants = true,
+    })
+    
+    CreateInstance("UICorner", {
+        Parent = NotifFrame,
+        CornerRadius = UDim.new(0, 6),
+    })
+    
+    CreateInstance("UIStroke", {
+        Parent = NotifFrame,
+        Color = accentColor,
+        Thickness = 2,
+    })
+    
+    -- Accent bar
+    local AccentBar = CreateInstance("Frame", {
+        Name = "AccentBar",
+        Parent = NotifFrame,
+        BackgroundColor3 = accentColor,
+        Size = UDim2.new(0, 4, 1, 0),
+    })
+    
+    -- Title
+    local Title = CreateInstance("TextLabel", {
+        Name = "Title",
+        Parent = NotifFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 15, 0, 8),
+        Size = UDim2.new(1, -30, 0, 18),
+        Font = Enum.Font.GothamBold,
+        Text = title,
+        TextColor3 = accentColor,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+    })
+    
+    -- Message
+    local Message = CreateInstance("TextLabel", {
+        Name = "Message",
+        Parent = NotifFrame,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 15, 0, 28),
+        Size = UDim2.new(1, -30, 1, -36),
+        Font = Enum.Font.Gotham,
+        Text = message,
+        TextColor3 = self.Theme.Text,
+        TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        TextWrapped = true,
+    })
+    
+    -- Calculate height based on message
+    local textSize = game:GetService("TextService"):GetTextSize(
+        message,
+        12,
+        Enum.Font.Gotham,
+        Vector2.new(270, math.huge)
+    )
+    
+    local finalHeight = math.max(60, math.min(150, textSize.Y + 45))
+    
+    -- Animate in
+    Tween(NotifFrame, {Size = UDim2.new(1, 0, 0, finalHeight)}, 0.3)
+    
+    -- Auto dismiss
+    task.delay(duration, function()
+        Tween(NotifFrame, {Size = UDim2.new(1, 0, 0, 0)}, 0.3)
+        task.wait(0.3)
+        NotifFrame:Destroy()
+    end)
+    
+    return NotifFrame
+end
+
+-- Quick notification helpers
+function WizardUI:Info(title, message, duration)
+    return self:Notification({
+        Title = title,
+        Message = message,
+        Duration = duration or 3,
+        Type = "info"
+    })
+end
+
+function WizardUI:Success(title, message, duration)
+    return self:Notification({
+        Title = title,
+        Message = message,
+        Duration = duration or 3,
+        Type = "success"
+    })
+end
+
+function WizardUI:Warning(title, message, duration)
+    return self:Notification({
+        Title = title,
+        Message = message,
+        Duration = duration or 3,
+        Type = "warning"
+    })
+end
+
+function WizardUI:Error(title, message, duration)
+    return self:Notification({
+        Title = title,
+        Message = message,
+        Duration = duration or 3,
+        Type = "error"
+    })
+end
+
+-- Config System
+function WizardUI:SetFolder(folderName)
+    self.Folder = folderName
+    if not isfolder(self.Folder) then
+        makefolder(self.Folder)
+    end
+end
+
+function WizardUI:SaveConfig(configName)
+    if not configName or configName == "" then
+        self:Error("Config Error", "Please provide a config name!")
+        return false
+    end
+    
+    local config = {}
+    
+    for flag, element in pairs(self.Flags) do
+        if type(element) == "table" then
+            if element.State ~= nil then
+                config[flag] = element.State
+            elseif element.Value ~= nil then
+                config[flag] = element.Value
+            elseif element.Selected ~= nil then
+                config[flag] = element.Selected
+            elseif element.Color ~= nil then
+                local r, g, b = element.Color.R, element.Color.G, element.Color.B
+                config[flag] = {r, g, b}
+            elseif element.Key ~= nil then
+                config[flag] = element.Key.Name
+            end
+        end
+    end
+    
+    local success, encoded = pcall(function()
+        return HttpService:JSONEncode(config)
+    end)
+    
+    if not success then
+        self:Error("Config Error", "Failed to encode config!")
+        return false
+    end
+    
+    local filePath = self.Folder .. "/" .. configName .. ".json"
+    writefile(filePath, encoded)
+    
+    self:Success("Config Saved", "Config '" .. configName .. "' saved successfully!")
+    return true
+end
+
+function WizardUI:LoadConfig(configName)
+    if not configName or configName == "" then
+        self:Error("Config Error", "Please provide a config name!")
+        return false
+    end
+    
+    local filePath = self.Folder .. "/" .. configName .. ".json"
+    
+    if not isfile(filePath) then
+        self:Error("Config Error", "Config '" .. configName .. "' not found!")
+        return false
+    end
+    
+    local success, decoded = pcall(function()
+        return HttpService:JSONDecode(readfile(filePath))
+    end)
+    
+    if not success then
+        self:Error("Config Error", "Failed to decode config!")
+        return false
+    end
+    
+    for flag, value in pairs(decoded) do
+        local element = self.Flags[flag]
+        
+        if element and type(element) == "table" then
+            if element.Set then
+                if type(value) == "table" and #value == 3 then
+                    -- Color value
+                    element:Set(Color3.new(value[1], value[2], value[3]))
+                elseif type(value) == "string" and element.Key then
+                    -- Keybind value
+                    element:Set(Enum.KeyCode[value] or Enum.KeyCode.Unknown)
+                else
+                    element:Set(value)
+                end
+            end
+        end
+    end
+    
+    self:Success("Config Loaded", "Config '" .. configName .. "' loaded successfully!")
+    return true
+end
+
+function WizardUI:DeleteConfig(configName)
+    if not configName or configName == "" then
+        self:Error("Config Error", "Please provide a config name!")
+        return false
+    end
+    
+    local filePath = self.Folder .. "/" .. configName .. ".json"
+    
+    if not isfile(filePath) then
+        self:Error("Config Error", "Config '" .. configName .. "' not found!")
+        return false
+    end
+    
+    delfile(filePath)
+    self:Success("Config Deleted", "Config '" .. configName .. "' deleted successfully!")
+    return true
+end
+
+function WizardUI:GetConfigs()
+    if not isfolder(self.Folder) then
+        makefolder(self.Folder)
+        return {}
+    end
+    
+    local configs = {}
+    local files = listfiles(self.Folder)
+    
+    for _, file in ipairs(files) do
+        if file:sub(-5) == ".json" then
+            local configName = file:match("([^/\\]+)%.json$")
+            if configName then
+                table.insert(configs, configName)
+            end
+        end
+    end
+    
+    return configs
+end
+
+-- Config Section Helper (for Settings tab)
+function WizardUI:InsertConfigSection(section)
+    if type(section) == "table" and section.Content then
+        -- Section object passed
+    else
+        self:Error("Config Error", "Invalid section passed to InsertConfigSection!")
+        return
+    end
+    
+    section:Header({Name = "Configuration"})
+    
+    local configNameBox = section:Textbox({
+        Name = "Config Name",
+        Placeholder = "Enter config name...",
+        Default = "",
+    }, "ConfigName")
+    
+    local configList = section:Dropdown({
+        Name = "Saved Configs",
+        Options = self:GetConfigs(),
+        Default = "",
+    }, "ConfigList")
+    
+    section:Button({
+        Name = "Save Config",
+        Callback = function()
+            local name = configNameBox:GetValue()
+            if name and name ~= "" then
+                self:SaveConfig(name)
+                configList:Refresh(self:GetConfigs())
+            else
+                self:Warning("Config Warning", "Please enter a config name!")
+            end
+        end
+    })
+    
+    section:Button({
+        Name = "Load Config",
+        Callback = function()
+            local selected = configList:GetValue()
+            if selected and selected ~= "" then
+                self:LoadConfig(selected)
+            else
+                self:Warning("Config Warning", "Please select a config!")
+            end
+        end
+    })
+    
+    section:Button({
+        Name = "Delete Config",
+        Callback = function()
+            local selected = configList:GetValue()
+            if selected and selected ~= "" then
+                self:DeleteConfig(selected)
+                configList:Refresh(self:GetConfigs())
+            else
+                self:Warning("Config Warning", "Please select a config!")
+            end
+        end
+    })
+    
+    section:Button({
+        Name = "Refresh List",
+        Callback = function()
+            configList:Refresh(self:GetConfigs())
+            self:Info("Config List", "Config list refreshed!")
+        end
+    })
+end
+
+-- Page helper method to insert config section
+function WizardUI.Pages:InsertConfigSection(side)
+    side = side or "Left"
+    local section = self:Section({Name = "Configuration", Side = side})
+    WizardUI:InsertConfigSection(section)
+    return section
+end
+
+-- Toggle UI Visibility
+function WizardUI:Toggle()
+    self.Open = not self.Open
+    
+    if self.Window and self.Window.MainFrame then
+        self.Window.MainFrame.Visible = self.Open
+    end
+    
+    if self.Open then
+        self:Info("UI Toggled", "Press " .. self.UIKey.Name .. " to close")
+    end
+end
+
+function WizardUI:SetKey(key)
+    self.UIKey = key
+end
+
+function WizardUI:IsOpen()
+    return self.Open
+end
+
+-- Destroy/Cleanup
+function WizardUI:Destroy()
+    if self.ScreenGui then
+        self.ScreenGui:Destroy()
+    end
+    
+    for _, connection in pairs(self.Connections) do
+        if connection.Disconnect then
+            connection:Disconnect()
+        end
+    end
+    
+    _G.WizardUI = nil
+end
+
+-- Utility: Add theme object tracking
+function WizardUI:AddThemeObject(object, property, themeProperty)
+    if not self.ThemeObjects[object] then
+        self.ThemeObjects[object] = {}
+    end
+    
+    self.ThemeObjects[object][property] = themeProperty
+    object[property] = self.Theme[themeProperty]
+end
+
+-- Change accent color
+function WizardUI:SetAccent(color)
+    self.Theme.Accent = color
+    
+    for object, properties in pairs(self.ThemeObjects) do
+        for property, themeProperty in pairs(properties) do
+            if themeProperty == "Accent" then
+                if property == "TextColor3" or property == "BackgroundColor3" then
+                    object[property] = color
+                end
+            end
+        end
+    end
+end
+
+-- Get flag value
+function WizardUI:GetFlag(flag)
+    local element = self.Flags[flag]
+    
+    if not element then
+        return nil
+    end
+    
+    if type(element) == "table" then
+        if element.State ~= nil then
+            return element.State
+        elseif element.Value ~= nil then
+            return element.Value
+        elseif element.Selected ~= nil then
+            return element.Selected
+        elseif element.Color ~= nil then
+            return element.Color
+        elseif element.Key ~= nil then
+            return element.Key
+        end
+    end
+    
+    return element
+end
+
+-- Set flag value
+function WizardUI:SetFlag(flag, value)
+    local element = self.Flags[flag]
+    
+    if element and type(element) == "table" and element.Set then
+        element:Set(value)
+        return true
+    end
+    
+    return false
+end
+
+-- Initialization message
+task.spawn(function()
+    task.wait(1)
+    WizardUI:Success(
+        "WizardUI Loaded",
+        "Version " .. WizardUI.Version .. " • Press " .. WizardUI.UIKey.Name .. " to toggle",
+        5
+    )
+end)
+
+-- Set global reference
+_G.WizardUI = WizardUI
+
+-- Return library
+return WizardUI
